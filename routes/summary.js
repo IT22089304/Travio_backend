@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const multer = require('multer');
 const { generateSummary } = require('../services/gemini');
+const { isGeminiExhaustedError, buildLocalTripJournal } = require('../services/summaryJournalFallback');
 const { getTrip, getTripEvents, isFirestoreReady } = require('../services/firebase');
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
@@ -134,14 +135,31 @@ router.post('/', upload.array('photos', 20), async (req, res) => {
     );
 
     const jcText = journalContextForModelText(journalContext);
-    const summaryText = await generateSummary(events, itinerary, combined, jcText);
 
+    /** @type {Record<string, any>} */
     let summary;
+
     try {
-      const jsonMatch = summaryText.match(/\{[\s\S]*\}/);
-      summary = jsonMatch ? JSON.parse(jsonMatch[0]) : { narrative: summaryText };
-    } catch {
-      summary = { narrative: summaryText };
+      const summaryText = await generateSummary(events, itinerary, combined, jcText);
+
+      try {
+        const jsonMatch = summaryText.match(/\{[\s\S]*\}/);
+        summary = jsonMatch ? JSON.parse(jsonMatch[0]) : { narrative: summaryText };
+      } catch {
+        summary = { narrative: summaryText };
+      }
+    } catch (err) {
+      if (!isGeminiExhaustedError(err)) throw err;
+
+      console.warn('[/summary] Gemini quota/error — synthesized local journal:', err.message?.slice?.(0, 200));
+
+      summary = buildLocalTripJournal({
+        tripId,
+        eventLog: events,
+        itinerary,
+        photoCount: combined.length,
+        journalContext: jcText,
+      });
     }
 
     res.json({ tripId, ...summary });

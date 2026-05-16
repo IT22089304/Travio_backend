@@ -2,13 +2,13 @@
  * Live trip pipeline routes.
  *
  * POST /live/ping
- *   Body: { uid, tripId, lat, lng, itinerary }
- *   Registers the user's latest location + itinerary with tripMonitor.
+ *   Full body: { uid, tripId, lat, lng, itinerary?, completedStopIds? } — registers location + itinerary.
+ *   Teardown: { uid } only (no tripId) — deregisters session; used by navigator.sendBeacon on unload.
  *   Returns immediately — notifications arrive via SSE stream.
  *
  * DELETE /live/ping
  *   Body: { uid }
- *   Deregisters session (called on tab unload).
+ *   Deregisters session (callable on tab unload; sendBeacon can't issue DELETE reliably).
  *
  * GET /live/stream/:uid
  *   Server-Sent Events stream.  Keep this connection open; notifications
@@ -19,11 +19,16 @@ const express = require('express');
 const router = express.Router();
 const { registerPing, registerStream, deregisterSession } = require('../services/tripMonitor');
 
-// POST /live/ping
+// POST /live/ping  — full payload registers; { uid } only (e.g. sendBeacon on tab close) deregisters
 router.post('/ping', (req, res) => {
   const { uid, tripId, lat, lng, itinerary, completedStopIds } = req.body;
   if (!uid) return res.status(400).json({ error: 'uid is required' });
-  if (!tripId) return res.status(400).json({ error: 'tripId is required' });
+
+  const hasTripId = tripId != null && String(tripId).trim() !== '';
+  if (!hasTripId) {
+    deregisterSession(uid);
+    return res.json({ ok: true, ts: Date.now(), deregistered: true });
+  }
 
   const parsedLat = parseFloat(lat);
   const parsedLng = parseFloat(lng);
