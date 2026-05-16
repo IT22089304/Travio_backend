@@ -10,6 +10,7 @@ const { setupLiveProxy } = require('./live/liveProxy');
 const planRoute = require('./routes/plan');
 const adaptRoute = require('./routes/adapt');
 const gapActivitiesRoute = require('./routes/gapActivities');
+const placePhotoRoute = require('./routes/placePhoto');
 const visionRoute = require('./routes/vision');
 const summaryRoute = require('./routes/summary');
 
@@ -40,6 +41,7 @@ app.get('/health', (req, res) => {
 app.use('/plan', planRoute);
 app.use('/adapt', adaptRoute);
 app.use('/gap-activities', gapActivitiesRoute);
+app.use('/place-photo', placePhotoRoute);
 app.use('/vision', visionRoute);
 app.use('/summary', summaryRoute);
 
@@ -57,6 +59,7 @@ server.listen(PORT, () => {
   console.log(`   Plan:    POST http://localhost:${PORT}/plan`);
   console.log(`   Adapt:   POST http://localhost:${PORT}/adapt`);
   console.log(`   Gap:     POST http://localhost:${PORT}/gap-activities`);
+  console.log(`   Photo:   GET  http://localhost:${PORT}/place-photo?ref=…`);
   console.log(`   Vision:  POST http://localhost:${PORT}/vision/identify`);
   console.log(`            POST http://localhost:${PORT}/vision/safety`);
   console.log(`            POST http://localhost:${PORT}/vision/environment`);

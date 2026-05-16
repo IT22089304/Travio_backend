@@ -33,6 +33,17 @@ router.post('/', async (req, res) => {
 
     const ranked = await rankGapActivities(places, userProfile || {}, gapMinutes);
 
+    const byPlaceId = new Map(places.map((p) => [p.place_id, p]));
+    const suggestions = (ranked.suggestions || []).map((s) => {
+      let src = s.place_id ? byPlaceId.get(s.place_id) : null;
+      if (!src && s.name) {
+        const needle = String(s.name).trim().toLowerCase();
+        src = places.find((p) => p.name?.trim().toLowerCase() === needle) || null;
+      }
+      const photo_ref = src?.photo_reference || null;
+      return { ...s, photo_ref };
+    });
+
     if (tripId) {
       await logEvent(tripId, {
         type: 'gap_activity_search',
@@ -41,7 +52,7 @@ router.post('/', async (req, res) => {
       }).catch(() => {});
     }
 
-    res.json(ranked);
+    res.json({ ...ranked, suggestions });
   } catch (err) {
     console.error('[/gap-activities] Error:', err.message);
     res.status(500).json({ error: err.message });

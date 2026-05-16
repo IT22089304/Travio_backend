@@ -45,6 +45,7 @@ async function findNearbyPlaces(lat, lng, radiusMeters = 500, types = GAP_TYPES)
     lng: p.geometry?.location?.lng,
     open_now: p.opening_hours?.open_now ?? true,
     distance_meters: haversineDistance(lat, lng, p.geometry?.location?.lat, p.geometry?.location?.lng),
+    photo_reference: p.photos?.[0]?.photo_reference || null,
   }));
 }
 

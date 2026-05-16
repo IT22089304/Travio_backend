@@ -94,16 +94,18 @@ async function analyzeImage(imageBase64, mimeType, analysisType) {
 }
 
 async function rankGapActivities(places, userProfile, gapMinutes) {
+  const forModel = places.map(({ photo_reference: _ph, ...rest }) => rest);
   const userMessage = `
 The traveler has ${gapMinutes} minutes of free time. 
 User preferences: ${JSON.stringify(userProfile)}
 
 Nearby places (from Google Places API):
-${JSON.stringify(places, null, 2)}
+${JSON.stringify(forModel, null, 2)}
 
 Rank these places by suitability for the available gap time. 
 Consider: fit within gap duration, match preferences, currently open, walkability.
 Return the top 3 suggestions with a brief recommendation for each.
+For every suggestion you MUST copy the exact place_id string from the matching entry in the nearby places list (do not invent or omit it).
 `.trim();
 
   const rankSchema = {
@@ -126,7 +128,7 @@ Return the top 3 suggestions with a brief recommendation for each.
             why_recommended: { type: 'string' },
             address: { type: 'string' },
           },
-          required: ['name', 'type', 'walk_time_minutes', 'description', 'why_recommended'],
+          required: ['place_id', 'name', 'type', 'walk_time_minutes', 'description', 'why_recommended'],
         },
       },
     },
