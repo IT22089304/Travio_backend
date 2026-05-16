@@ -2,7 +2,13 @@ const express = require('express');
 const router = express.Router();
 const multer = require('multer');
 const { analyzeImage } = require('../services/gemini');
+const { analyzeVisionOpenAI } = require('../services/openaiVision');
 const { logEvent } = require('../services/firebase');
+
+function normalizeProvider(raw) {
+  const v = typeof raw === 'string' ? raw.toLowerCase().trim() : '';
+  return v === 'openai' ? 'openai' : 'gemini';
+}
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -26,7 +32,12 @@ function handleVision(analysisType) {
 
       console.log(`[/vision/${analysisType}] Analyzing ${mimeType}, ${imageBase64.length} chars`);
 
-      const result = await analyzeImage(imageBase64, mimeType, analysisType);
+      const provider = normalizeProvider(req.body?.provider ?? req.query?.provider);
+
+      const result =
+        provider === 'openai'
+          ? await analyzeVisionOpenAI(imageBase64, mimeType, analysisType)
+          : await analyzeImage(imageBase64, mimeType, analysisType);
 
       const tripId = req.body.tripId || req.query.tripId;
       if (tripId) {

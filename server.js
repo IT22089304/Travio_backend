@@ -29,6 +29,7 @@ app.get('/health', (req, res) => {
     timestamp: new Date().toISOString(),
     env: {
       gemini: !!process.env.GEMINI_API_KEY,
+      openai: !!process.env.OPENAI_API_KEY,
       firebase: !!process.env.FIREBASE_PROJECT_ID,
       openweather: !!process.env.OPENWEATHER_API_KEY,
       maps: !!process.env.GOOGLE_MAPS_API_KEY,

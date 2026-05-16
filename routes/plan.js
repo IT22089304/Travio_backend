@@ -1,7 +1,13 @@
 const express = require('express');
 const router = express.Router();
 const { generateItinerary } = require('../services/gemini');
+const { generateItinerary: generateItineraryOpenAI } = require('../services/openaiPlan');
 const { saveTrip, logEvent } = require('../services/firebase');
+
+function resolvePlanProvider(body) {
+  const raw = String(body?.provider ?? 'gemini').toLowerCase();
+  return raw === 'openai' ? 'openai' : 'gemini';
+}
 
 /**
  * POST /plan
@@ -11,7 +17,10 @@ const { saveTrip, logEvent } = require('../services/firebase');
  */
 router.post('/', async (req, res) => {
   try {
-    const preferences = req.body;
+    const rawBody = req.body || {};
+    const provider = resolvePlanProvider(rawBody);
+    const preferences = { ...rawBody };
+    delete preferences.provider;
 
     if (!preferences.destination) {
       return res.status(400).json({ error: 'destination is required' });
@@ -23,9 +32,20 @@ router.post('/', async (req, res) => {
       return res.status(400).json({ error: 'budget is required' });
     }
 
-    console.log(`[/plan] Generating itinerary for: ${preferences.destination}`);
+    console.log(`[/plan] Generating itinerary for: ${preferences.destination} (${provider})`);
 
-    const itinerary = await generateItinerary(preferences);
+    let itinerary;
+    if (provider === 'openai') {
+      if (!process.env.OPENAI_API_KEY) {
+        return res.status(400).json({ error: 'OPENAI_API_KEY is not configured on the server' });
+      }
+      itinerary = await generateItineraryOpenAI(preferences);
+    } else {
+      if (!process.env.GEMINI_API_KEY) {
+        return res.status(400).json({ error: 'GEMINI_API_KEY is not configured on the server' });
+      }
+      itinerary = await generateItinerary(preferences);
+    }
 
     const { id: tripId } = await saveTrip({
       preferences,

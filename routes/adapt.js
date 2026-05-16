@@ -1,8 +1,14 @@
 const express = require('express');
 const router = express.Router();
 const { adaptPlan } = require('../services/gemini');
+const { adaptPlan: adaptPlanOpenAI } = require('../services/openaiPlan');
 const { getTrip, updateTrip, logEvent } = require('../services/firebase');
 const { getCurrentWeather, getForecast, assessWeatherRisk } = require('../services/weather');
+
+function resolveAdaptProvider(body) {
+  const raw = String(body?.provider ?? 'gemini').toLowerCase();
+  return raw === 'openai' ? 'openai' : 'gemini';
+}
 
 /**
  * POST /adapt
@@ -11,6 +17,7 @@ const { getCurrentWeather, getForecast, assessWeatherRisk } = require('../servic
  */
 router.post('/', async (req, res) => {
   try {
+    const provider = resolveAdaptProvider(req.body);
     const { tripId, lat, lng, currentTime, trigger, dayNumber } = req.body;
 
     if (!tripId) return res.status(400).json({ error: 'tripId is required' });
@@ -57,7 +64,18 @@ router.post('/', async (req, res) => {
       itinerary,
     };
 
-    const adaptation = await adaptPlan(context);
+    let adaptation;
+    if (provider === 'openai') {
+      if (!process.env.OPENAI_API_KEY) {
+        return res.status(400).json({ error: 'OPENAI_API_KEY is not configured on the server' });
+      }
+      adaptation = await adaptPlanOpenAI(context);
+    } else {
+      if (!process.env.GEMINI_API_KEY) {
+        return res.status(400).json({ error: 'GEMINI_API_KEY is not configured on the server' });
+      }
+      adaptation = await adaptPlan(context);
+    }
 
     if (adaptation.updated_days?.length > 0) {
       const updatedDays = itinerary.days.map((day) => {

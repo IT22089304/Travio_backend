@@ -1,0 +1,92 @@
+const OpenAI = require('openai');
+const { itineraryPrompt } = require('../prompts/itinerary');
+const { adaptPrompt } = require('../prompts/adapt');
+
+const MODEL = process.env.OPENAI_MODEL || 'gpt-4o-mini';
+
+function client() {
+  if (!process.env.OPENAI_API_KEY) {
+    throw new Error('OPENAI_API_KEY is not set');
+  }
+  return new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+}
+
+function buildItineraryUserMessage(preferences) {
+  return `
+Destination: ${preferences.destination}
+Start Date: ${preferences.startDate}
+End Date: ${preferences.endDate}
+Duration: ${preferences.durationDays} days
+Total Budget: $${preferences.budget} USD
+Group Size: ${preferences.groupSize || 1} (${preferences.groupType || 'solo'})
+Travel Style: ${preferences.travelStyle || 'balanced'}
+Interests: ${(preferences.interests || []).join(', ') || 'general sightseeing'}
+Dietary Restrictions: ${preferences.dietary || 'none'}
+Accessibility Needs: ${preferences.accessibility || 'none'}
+Transport Preference: ${preferences.transport || 'mixed'}
+Additional Notes: ${preferences.notes || 'none'}
+
+Generate a complete day-by-day itinerary as structured JSON matching this shape:
+- destination (string), duration_days (number), estimated_total_cost_usd (number)
+- budget_breakdown: accommodation_usd, food_usd, attractions_usd, transport_usd, misc_usd (numbers)
+- days[]: each day has day, date, theme, estimated_cost_usd, stops[], travel_segments[]
+- each stop: id (day{N}_stop{M}), name, type, address, lat, lng, arrival_time, departure_time, duration_minutes, estimated_cost_usd, description, tips, category, must_visit (boolean)
+- travel_segments: from_stop_id, to_stop_id, mode, duration_minutes, estimated_cost_usd, notes (optional)
+- packing_tips (string array), best_time_notes (string), warnings (string array)
+`.trim();
+}
+
+async function generateItinerary(preferences) {
+  const openai = client();
+  const completion = await openai.chat.completions.create({
+    model: MODEL,
+    messages: [
+      { role: 'system', content: `${itineraryPrompt}\nRespond with JSON only — no markdown fences.` },
+      { role: 'user', content: buildItineraryUserMessage(preferences) },
+    ],
+    response_format: { type: 'json_object' },
+  });
+  const text = completion.choices[0]?.message?.content;
+  if (!text) throw new Error('Empty OpenAI response');
+  return JSON.parse(text);
+}
+
+function buildAdaptUserMessage(context) {
+  return `
+Current Location: ${context.lat}, ${context.lng}
+Current Time: ${context.currentTime}
+Day: ${context.dayNumber} of ${context.totalDays}
+Weather: ${context.weatherSummary}
+Trigger: ${context.trigger}
+
+Today's remaining schedule:
+${JSON.stringify(context.remainingStops, null, 2)}
+
+Full current itinerary:
+${JSON.stringify(context.itinerary, null, 2)}
+
+Adapt the plan based on the current situation and return structured JSON with:
+message (string), trigger_type (string), changes[] (each with type, action, reason; optional stop_name, replacement_name, new_time),
+updated_days[] full revised schedule for affected days only — same shape as itinerary days (day, date, theme, estimated_cost_usd, stops[], travel_segments[]).
+`.trim();
+}
+
+async function adaptPlan(context) {
+  const openai = client();
+  const completion = await openai.chat.completions.create({
+    model: MODEL,
+    messages: [
+      { role: 'system', content: `${adaptPrompt}\nRespond with JSON only — no markdown fences.` },
+      { role: 'user', content: buildAdaptUserMessage(context) },
+    ],
+    response_format: { type: 'json_object' },
+  });
+  const text = completion.choices[0]?.message?.content;
+  if (!text) throw new Error('Empty OpenAI response');
+  return JSON.parse(text);
+}
+
+module.exports = {
+  generateItinerary,
+  adaptPlan,
+};
