@@ -43,6 +43,10 @@ function getDb() {
   return db;
 }
 
+function isFirestoreReady() {
+  return !!db;
+}
+
 async function saveTrip(tripData) {
   if (!db) return { id: 'offline-' + Date.now() };
   const ref = await db.collection('trips').add({
@@ -95,6 +99,7 @@ async function getTripEvents(tripId) {
 module.exports = {
   initFirebase,
   getDb,
+  isFirestoreReady,
   saveTrip,
   getTrip,
   updateTrip,

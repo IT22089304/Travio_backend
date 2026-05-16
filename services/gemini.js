@@ -231,18 +231,34 @@ For every suggestion you MUST copy the exact place_id string from the matching e
   return JSON.parse(response.text);
 }
 
-async function generateSummary(eventLog, itinerary, photos) {
+/**
+ * @param {unknown[]} eventLog
+ * @param {Record<string, any>} itinerary
+ * @param {{ data: string, mimeType: string }[]} photos
+ * @param {Record<string, unknown> | null | undefined} journalContext — client-provided voice, vision, visited stops
+ */
+async function generateSummary(eventLog, itinerary, photos, journalContext) {
+  const jcText =
+    journalContext && typeof journalContext === 'object'
+      ? `
+
+Traveler journal context (from Travio app — merge with event log):
+${JSON.stringify(journalContext, null, 2)}
+`.trim()
+      : ''
+
   const userMessage = `
 Trip Details:
-Destination: ${itinerary?.destination || 'Unknown'}
+Destination: ${itinerary?.destination || journalContext?.tripTitle || 'Unknown'}
 Duration: ${itinerary?.duration_days || 0} days
 
-Full Event Log:
+Full Event Log (server):
 ${JSON.stringify(eventLog, null, 2)}
+${jcText ? `\n${jcText}\n` : ''}
 
-${photos && photos.length > 0 ? `Number of photos to caption: ${photos.length}` : ''}
+${photos && photos.length > 0 ? `Photos attached in order: ${photos.length} image(s) — caption each in photo_captions with matching photo_index (0..${photos.length - 1}).` : ''}
 
-Generate a compelling post-trip summary narrative and analysis.
+Generate a compelling post-trip journal article as specified in your system instructions.
 `.trim();
 
   const parts = [{ text: userMessage }];
