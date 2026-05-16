@@ -44,7 +44,8 @@ function buildInstructions(tripCtx) {
 
 function normalizeProvider(raw) {
   const v = typeof raw === 'string' ? raw.toLowerCase().trim() : '';
-  return v === 'openai' ? 'openai' : 'gemini';
+  if (v === 'gemini') return 'gemini';
+  return 'openai';
 }
 
 /** @param {unknown} raw */
@@ -371,7 +372,7 @@ function setupLiveProxy(server) {
           closeUpstream();
           tripContext = msg.context || null;
           conversationHistory = sanitizeHistory(msg.history);
-          const provider = normalizeProvider(msg.provider || 'gemini');
+          const provider = normalizeProvider(msg.provider || 'openai');
 
           try {
             if (provider === 'openai') {

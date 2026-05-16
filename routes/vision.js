@@ -4,11 +4,7 @@ const multer = require('multer');
 const { analyzeImage, analyzeImageSmart } = require('../services/gemini');
 const { analyzeVisionOpenAI, analyzeVisionOpenAISmart } = require('../services/openaiVision');
 const { logEvent } = require('../services/firebase');
-
-function normalizeProvider(raw) {
-  const v = typeof raw === 'string' ? raw.toLowerCase().trim() : '';
-  return v === 'openai' ? 'openai' : 'gemini';
-}
+const { resolveEffectiveProvider, withGeminiOrOpenAi } = require('../utils/llmProviderResolve');
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -32,12 +28,12 @@ function handleVision(analysisType) {
 
       console.log(`[/vision/${analysisType}] Analyzing ${mimeType}, ${imageBase64.length} chars`);
 
-      const provider = normalizeProvider(req.body?.provider ?? req.query?.provider);
+      const provider = resolveEffectiveProvider({ provider: req.body?.provider ?? req.query?.provider });
 
-      const result =
-        provider === 'openai'
-          ? await analyzeVisionOpenAI(imageBase64, mimeType, analysisType)
-          : await analyzeImage(imageBase64, mimeType, analysisType);
+      const result = await withGeminiOrOpenAi(provider, {
+        runGemini: () => analyzeImage(imageBase64, mimeType, analysisType),
+        runOpenai: () => analyzeVisionOpenAI(imageBase64, mimeType, analysisType),
+      });
 
       const tripId = req.body.tripId || req.query.tripId;
       if (tripId) {
@@ -53,7 +49,8 @@ function handleVision(analysisType) {
       res.json(result);
     } catch (err) {
       console.error(`[/vision/${analysisType}] Error:`, err.message);
-      res.status(500).json({ error: err.message });
+      const status = err.httpStatus && Number.isFinite(err.httpStatus) ? err.httpStatus : 500;
+      res.status(status).json({ error: err.message });
     }
   };
 }
@@ -75,12 +72,12 @@ function handleVisionSmart() {
 
       console.log(`[/vision/smart] Analyzing ${mimeType}, ${imageBase64.length} chars`);
 
-      const provider = normalizeProvider(req.body?.provider ?? req.query?.provider);
+      const provider = resolveEffectiveProvider({ provider: req.body?.provider ?? req.query?.provider });
 
-      const result =
-        provider === 'openai'
-          ? await analyzeVisionOpenAISmart(imageBase64, mimeType)
-          : await analyzeImageSmart(imageBase64, mimeType);
+      const result = await withGeminiOrOpenAi(provider, {
+        runGemini: () => analyzeImageSmart(imageBase64, mimeType),
+        runOpenai: () => analyzeVisionOpenAISmart(imageBase64, mimeType),
+      });
 
       const tripId = req.body.tripId || req.query.tripId;
       if (tripId) {
@@ -95,7 +92,8 @@ function handleVisionSmart() {
       res.json(result);
     } catch (err) {
       console.error('[/vision/smart] Error:', err.message);
-      res.status(500).json({ error: err.message });
+      const status = err.httpStatus && Number.isFinite(err.httpStatus) ? err.httpStatus : 500;
+      res.status(status).json({ error: err.message });
     }
   };
 }

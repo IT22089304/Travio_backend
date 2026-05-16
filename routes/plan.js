@@ -7,11 +7,7 @@ const {
   generateEnrichedSchedule: generateEnrichedScheduleOpenAI,
 } = require('../services/openaiPlan');
 const { saveTrip, logEvent } = require('../services/firebase');
-
-function resolvePlanProvider(body) {
-  const raw = String(body?.provider ?? 'gemini').toLowerCase();
-  return raw === 'openai' ? 'openai' : 'gemini';
-}
+const { resolveEffectiveProvider, withGeminiOrOpenAi } = require('../utils/llmProviderResolve');
 
 /**
  * POST /plan
@@ -23,7 +19,7 @@ function resolvePlanProvider(body) {
 router.post('/', async (req, res) => {
   try {
     const rawBody = req.body || {};
-    const provider = resolvePlanProvider(rawBody);
+    const provider = resolveEffectiveProvider(rawBody);
     const preferences = { ...rawBody };
     delete preferences.provider;
 
@@ -39,18 +35,10 @@ router.post('/', async (req, res) => {
 
     console.log(`[/plan] Generating itinerary for: ${preferences.destination} (${provider})`);
 
-    let itinerary;
-    if (provider === 'openai') {
-      if (!process.env.OPENAI_API_KEY) {
-        return res.status(400).json({ error: 'OPENAI_API_KEY is not configured on the server' });
-      }
-      itinerary = await generateItineraryOpenAI(preferences);
-    } else {
-      if (!process.env.GEMINI_API_KEY) {
-        return res.status(400).json({ error: 'GEMINI_API_KEY is not configured on the server' });
-      }
-      itinerary = await generateItinerary(preferences);
-    }
+    const itinerary = await withGeminiOrOpenAi(provider, {
+      runGemini: () => generateItinerary(preferences),
+      runOpenai: () => generateItineraryOpenAI(preferences),
+    });
 
     const { id: tripId } = await saveTrip({
       preferences,
@@ -67,7 +55,8 @@ router.post('/', async (req, res) => {
     res.json({ tripId, itinerary });
   } catch (err) {
     console.error('[/plan] Error:', err.message);
-    res.status(500).json({ error: err.message });
+    const status = err.httpStatus && Number.isFinite(err.httpStatus) ? err.httpStatus : 500;
+    res.status(status).json({ error: err.message });
   }
 });
 
@@ -84,52 +73,45 @@ router.post('/', async (req, res) => {
  */
 router.post('/route-options', async (req, res) => {
   try {
-    const rawBody = req.body || {}
-    const provider = resolvePlanProvider(rawBody)
-    const { startingPlace } = rawBody
+    const rawBody = req.body || {};
+    const provider = resolveEffectiveProvider(rawBody);
+    const { startingPlace } = rawBody;
 
     if (!startingPlace || !String(startingPlace).trim()) {
-      return res.status(400).json({ error: 'startingPlace is required' })
+      return res.status(400).json({ error: 'startingPlace is required' });
     }
 
-    const places = Array.isArray(rawBody.places) ? rawBody.places : []
+    const places = Array.isArray(rawBody.places) ? rawBody.places : [];
     if (places.length < 1) {
-      return res.status(400).json({ error: 'places must contain at least one stop' })
+      return res.status(400).json({ error: 'places must contain at least one stop' });
     }
 
-    console.log(`[/plan/route-options] Dual routes (${places.length} places · ${provider})`)
+    console.log(`[/plan/route-options] Dual routes (${places.length} places · ${provider})`);
 
-    const preferences = typeof rawBody.preferences === 'object' && rawBody.preferences !== null ? { ...rawBody.preferences } : {}
-    delete preferences.provider
+    const preferences = typeof rawBody.preferences === 'object' && rawBody.preferences !== null ? { ...rawBody.preferences } : {};
+    delete preferences.provider;
     const itineraryShell =
-      typeof rawBody.itineraryShell === 'object' && rawBody.itineraryShell !== null ? rawBody.itineraryShell : {}
+      typeof rawBody.itineraryShell === 'object' && rawBody.itineraryShell !== null ? rawBody.itineraryShell : {};
 
     const routePayload = {
       preferences,
       startingPlace: String(startingPlace).trim(),
       places,
       itineraryShell,
-    }
+    };
 
-    let result
-    if (provider === 'openai') {
-      if (!process.env.OPENAI_API_KEY) {
-        return res.status(400).json({ error: 'OPENAI_API_KEY is not configured on the server' })
-      }
-      result = await generateDualRouteOptionsOpenAI(routePayload)
-    } else {
-      if (!process.env.GEMINI_API_KEY) {
-        return res.status(400).json({ error: 'GEMINI_API_KEY is not configured on the server' })
-      }
-      result = await generateDualRouteOptions(routePayload)
-    }
+    const result = await withGeminiOrOpenAi(provider, {
+      runGemini: () => generateDualRouteOptions(routePayload),
+      runOpenai: () => generateDualRouteOptionsOpenAI(routePayload),
+    });
 
-    res.json(result)
+    res.json(result);
   } catch (err) {
-    console.error('[/plan/route-options] Error:', err.message)
-    res.status(500).json({ error: err.message })
+    console.error('[/plan/route-options] Error:', err.message);
+    const status = err.httpStatus && Number.isFinite(err.httpStatus) ? err.httpStatus : 500;
+    res.status(status).json({ error: err.message });
   }
-})
+});
 
 /**
  * POST /plan/enrich-schedule
@@ -138,39 +120,32 @@ router.post('/route-options', async (req, res) => {
  */
 router.post('/enrich-schedule', async (req, res) => {
   try {
-    const rawBody = req.body || {}
-    const provider = resolvePlanProvider(rawBody)
-    const preferences = typeof rawBody.preferences === 'object' && rawBody.preferences !== null ? { ...rawBody.preferences } : {}
-    delete preferences.provider
-    const itinerary = typeof rawBody.itinerary === 'object' && rawBody.itinerary !== null ? rawBody.itinerary : null
+    const rawBody = req.body || {};
+    const provider = resolveEffectiveProvider(rawBody);
+    const preferences = typeof rawBody.preferences === 'object' && rawBody.preferences !== null ? { ...rawBody.preferences } : {};
+    delete preferences.provider;
+    const itinerary = typeof rawBody.itinerary === 'object' && rawBody.itinerary !== null ? rawBody.itinerary : null;
     if (!itinerary?.days?.length) {
-      return res.status(400).json({ error: 'itinerary with days is required' })
+      return res.status(400).json({ error: 'itinerary with days is required' });
     }
 
-    const startingPlaceRaw = rawBody.startingPlace
+    const startingPlaceRaw = rawBody.startingPlace;
     const startingPlace =
-      typeof startingPlaceRaw === 'string' && startingPlaceRaw.trim() ? startingPlaceRaw.trim() : ''
+      typeof startingPlaceRaw === 'string' && startingPlaceRaw.trim() ? startingPlaceRaw.trim() : '';
 
-    console.log(`[/plan/enrich-schedule] Meals + lodging enrichment (${provider})`)
+    console.log(`[/plan/enrich-schedule] Meals + lodging enrichment (${provider})`);
 
-    let result
-    if (provider === 'openai') {
-      if (!process.env.OPENAI_API_KEY) {
-        return res.status(400).json({ error: 'OPENAI_API_KEY is not configured on the server' })
-      }
-      result = await generateEnrichedScheduleOpenAI({ preferences, itinerary, startingPlace })
-    } else {
-      if (!process.env.GEMINI_API_KEY) {
-        return res.status(400).json({ error: 'GEMINI_API_KEY is not configured on the server' })
-      }
-      result = await generateEnrichedSchedule({ preferences, itinerary, startingPlace })
-    }
+    const result = await withGeminiOrOpenAi(provider, {
+      runGemini: () => generateEnrichedSchedule({ preferences, itinerary, startingPlace }),
+      runOpenai: () => generateEnrichedScheduleOpenAI({ preferences, itinerary, startingPlace }),
+    });
 
-    res.json({ itinerary: result })
+    res.json({ itinerary: result });
   } catch (err) {
-    console.error('[/plan/enrich-schedule] Error:', err.message)
-    res.status(500).json({ error: err.message })
+    console.error('[/plan/enrich-schedule] Error:', err.message);
+    const status = err.httpStatus && Number.isFinite(err.httpStatus) ? err.httpStatus : 500;
+    res.status(status).json({ error: err.message });
   }
-})
+});
 
 module.exports = router;
