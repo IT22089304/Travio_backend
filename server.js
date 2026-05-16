@@ -60,7 +60,8 @@ server.listen(PORT, () => {
   console.log(`   Adapt:   POST http://localhost:${PORT}/adapt`);
   console.log(`   Gap:     POST http://localhost:${PORT}/gap-activities`);
   console.log(`   Photo:   GET  http://localhost:${PORT}/place-photo?ref=…`);
-  console.log(`   Vision:  POST http://localhost:${PORT}/vision/identify`);
+  console.log(`   Vision:  POST http://localhost:${PORT}/vision/smart`);
+  console.log(`            POST http://localhost:${PORT}/vision/identify`);
   console.log(`            POST http://localhost:${PORT}/vision/safety`);
   console.log(`            POST http://localhost:${PORT}/vision/environment`);
   console.log(`   Summary: POST http://localhost:${PORT}/summary`);

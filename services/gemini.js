@@ -1,7 +1,7 @@
 const { GoogleGenAI } = require('@google/genai');
 const { itineraryPrompt, itinerarySchema } = require('../prompts/itinerary');
 const { adaptPrompt, adaptSchema } = require('../prompts/adapt');
-const { visionPrompts, visionSchemas } = require('../prompts/vision');
+const { visionPrompts, visionSchemas, visionSmartPrompt, visionSmartSchema } = require('../prompts/vision');
 const { summaryPrompt } = require('../prompts/summary');
 const { formatTripVibesForPrompt } = require('../utils/tripVibes');
 
@@ -104,6 +104,24 @@ async function analyzeImage(imageBase64, mimeType, analysisType) {
   return JSON.parse(response.text);
 }
 
+async function analyzeImageSmart(imageBase64, mimeType) {
+  const response = await ai.models.generateContent({
+    model: FLASH,
+    contents: [
+      {
+        role: 'user',
+        parts: [{ text: visionSmartPrompt }, { inlineData: { mimeType, data: imageBase64 } }],
+      },
+    ],
+    config: {
+      responseMimeType: 'application/json',
+      responseSchema: visionSmartSchema,
+    },
+  });
+
+  return JSON.parse(response.text);
+}
+
 async function rankGapActivities(places, userProfile, gapMinutes) {
   const forModel = places.map(({ photo_reference: _ph, ...rest }) => rest);
   const userMessage = `
@@ -196,6 +214,7 @@ module.exports = {
   generateItinerary,
   adaptPlan,
   analyzeImage,
+  analyzeImageSmart,
   rankGapActivities,
   generateSummary,
   ai,
