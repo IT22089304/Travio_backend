@@ -29,6 +29,10 @@ Preserve:
 • Reassign stop ids sequentially per day following **day{N}_stop{M}** after edits.
 • Rebuild **travel_segments** per day to match FINAL stop ordering with realistic durations & modes.
 
+Budget hygiene (**budget_breakdown** + costs must match what's on the timetable):
+• **budget_breakdown** five fields must realistically reflect EVERY row: nightly **hotel/hostel stays → accommodation_usd**; café & restaurant stops → **food_usd**; attraction & activity admissions → **attractions_usd**; sum every **travel_segments[].estimated_cost_usd** notionally rolls into **transport_usd**; padding (tips SIM parking) → **misc_usd**. Combined buckets should approximate **estimated_total_cost_usd** within ~15%.
+• Each lodging stop needs a plausible **estimated_cost_usd**. Each travel segment row needs plausible **estimated_cost_usd > 0** when it is motorized or paid transit — do not collapse the whole route cost into café rows.
+
 Refresh **estimated_total_cost_usd**, **budget_breakdown**, optional **warnings** / **packing_tips** if materially changed.
 
 ${itineraryPrompt}

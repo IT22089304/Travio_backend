@@ -13,6 +13,7 @@ const gapActivitiesRoute = require('./routes/gapActivities');
 const placePhotoRoute = require('./routes/placePhoto');
 const visionRoute = require('./routes/vision');
 const summaryRoute = require('./routes/summary');
+const tripCoverRoute = require('./routes/tripCover');
 
 initFirebase();
 
@@ -44,6 +45,7 @@ app.use('/gap-activities', gapActivitiesRoute);
 app.use('/place-photo', placePhotoRoute);
 app.use('/vision', visionRoute);
 app.use('/summary', summaryRoute);
+app.use('/trip-cover', tripCoverRoute);
 
 app.use((err, req, res, _next) => {
   console.error('[Server] Unhandled error:', err.message);
@@ -65,5 +67,6 @@ server.listen(PORT, () => {
   console.log(`            POST http://localhost:${PORT}/vision/safety`);
   console.log(`            POST http://localhost:${PORT}/vision/environment`);
   console.log(`   Summary: POST http://localhost:${PORT}/summary`);
+  console.log(`   Cover:   POST http://localhost:${PORT}/trip-cover`);
   console.log(`   Voice:   WS   ws://localhost:${PORT}/ws/live\n`);
 });

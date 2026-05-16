@@ -13,6 +13,7 @@ Route optimization expectations:
 Structure & schedule:
 - Respect the user's duration in days exactly (same duration_days).
 - Maintain total estimated cost reasonably within stated budget preferences.
+- For each option: **budget_breakdown** must meaningfully populate all five categories (stay, meals, activities, hops/transport reflecting travel_segments fares, miscellaneous) — do not bury most spending in food alone.
 - Place breakfast, lunch, and dinner explicitly as stops with type "meal" where appropriate — not only attraction-type stops — with realistic arrival/departure times.
 - Populate travel_segments daily with realistic inferred legs between successive stops including mode compatible with user's transport preference.
 - Keep coherent stop IDs formatted as day{N}_stop{M}.

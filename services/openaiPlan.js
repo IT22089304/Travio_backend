@@ -45,6 +45,7 @@ Additional Notes: ${preferences.notes || 'none'}
 Generate a complete day-by-day itinerary as structured JSON matching this shape:
 - destination (string), duration_days (number), estimated_total_cost_usd (number)
 - budget_breakdown: accommodation_usd, food_usd, attractions_usd, transport_usd, misc_usd (numbers)
+  → All buckets must reflect real allocations: sleeps & hotels in accommodation; meals/cafés in food; tickets & excursions in attractions; drive/taxi/train costs (aligned with segments) in transport; souvenirs/tips/misc in misc. Sum should align with estimated_total_cost_usd within ~15%.
 - days[]: each day has day, date, theme, estimated_cost_usd, stops[], travel_segments[]
 - each stop: id (day{N}_stop{M}), name, type, address, lat, lng, arrival_time, departure_time, duration_minutes, estimated_cost_usd, description, tips, category, must_visit (boolean)
 - travel_segments: from_stop_id, to_stop_id, mode, duration_minutes, estimated_cost_usd, notes (optional)

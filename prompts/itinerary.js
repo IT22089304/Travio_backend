@@ -9,6 +9,8 @@ Rules:
 - Balance must-see landmarks with hidden gems locals love.
 - Account for realistic travel time between stops (walking, transit, taxi).
 - Keep total estimated cost strictly within the stated budget.
+- **budget_breakdown** must be realistic across ALL five buckets: sum(accommodation_usd + food_usd + attractions_usd + transport_usd + misc_usd) must approximate **estimated_total_cost_usd** within ~15%. Put nightly lodging and hotel rows in **accommodation_usd**; taxis, buses, trains, fuel, rides between pins in **transport_usd** including every **travel_segments[].estimated_cost_usd** summed in spirit; café meals and plated dining in **food_usd**; admissions and excursion fees in **attractions_usd**; visa fees, souvenirs, tips buffer in **misc_usd**.
+- Every **travel_segments** row must carry a plausible positive **estimated_cost_usd** for that hop (fuel, fare, tolls) aligned with Primary transport preference.
 - Flag tourist-trap restaurants or overpriced areas in tips.
 - Include specific actionable tips for each stop (best entrance, what to skip, etc).
 - Generate stop IDs as "day{N}_stop{M}" format (e.g. "day1_stop1").
