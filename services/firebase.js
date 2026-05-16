@@ -14,16 +14,29 @@ function initFirebase() {
     return;
   }
 
-  admin.initializeApp({
-    credential: admin.credential.cert({
-      projectId: process.env.FIREBASE_PROJECT_ID,
-      privateKey,
-      clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
-    }),
-  });
+  const looksPlaceholder =
+    /\byour_/i.test(process.env.FIREBASE_PROJECT_ID || '') ||
+    /\byour_/i.test(process.env.FIREBASE_CLIENT_EMAIL || '') ||
+    /\bYOUR_KEY_HERE\b/.test(privateKey || '');
+  if (looksPlaceholder) {
+    console.warn('[Firebase] Placeholder credentials detected — Firestore disabled. Replace FIREBASE_* in .env with real keys.');
+    return;
+  }
 
-  db = admin.firestore();
-  console.log('[Firebase] Firestore connected');
+  try {
+    admin.initializeApp({
+      credential: admin.credential.cert({
+        projectId: process.env.FIREBASE_PROJECT_ID,
+        privateKey,
+        clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
+      }),
+    });
+
+    db = admin.firestore();
+    console.log('[Firebase] Firestore connected');
+  } catch (err) {
+    console.warn('[Firebase] Failed to initialize — Firestore disabled:', err.message);
+  }
 }
 
 function getDb() {
