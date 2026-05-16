@@ -1,5 +1,5 @@
 const WebSocket = require('ws');
-const { ai } = require('../services/gemini');
+const { ai, atlasCompanionTextChat } = require('../services/gemini');
 
 const LIVE_MODEL = process.env.GEMINI_LIVE_MODEL || 'gemini-2.0-flash-live-001';
 
@@ -31,6 +31,20 @@ function normalizeProvider(raw) {
   return v === 'openai' ? 'openai' : 'gemini';
 }
 
+/** @param {unknown} raw */
+function sanitizeHistory(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const row of raw.slice(-40)) {
+    if (!row || typeof row !== 'object') continue;
+    const role = row.role === 'assistant' ? 'assistant' : 'user';
+    const text = String(row.text || '').trim();
+    if (!text) continue;
+    out.push({ role, text });
+  }
+  return out;
+}
+
 function setupLiveProxy(server) {
   const wss = new WebSocket.Server({ server, path: '/ws/live' });
 
@@ -41,6 +55,8 @@ function setupLiveProxy(server) {
     /** @type {import('ws') | null} */
     let openAiWs = null;
     let tripContext = null;
+    /** @type {{ role: string, text: string }[]} */
+    let conversationHistory = [];
 
     function closeUpstream() {
       if (geminiSession) {
@@ -57,21 +73,91 @@ function setupLiveProxy(server) {
       }
     }
 
+    function replayOpenAiHistory(ws) {
+      if (!ws || ws.readyState !== WebSocket.OPEN || !conversationHistory.length) return;
+      for (const row of conversationHistory) {
+        const t = String(row.text || '').trim();
+        if (!t) continue;
+        const role = row.role === 'assistant' ? 'assistant' : 'user';
+        const content =
+          role === 'user'
+            ? [{ type: 'input_text', text: t }]
+            : [{ type: 'text', text: t }];
+        try {
+          ws.send(
+            JSON.stringify({
+              type: 'conversation.item.create',
+              item: { type: 'message', role, content },
+            })
+          );
+        } catch (err) {
+          console.error('[Live] OpenAI history item error:', err.message);
+        }
+      }
+    }
+
+    async function replayGeminiHistory(session) {
+      if (!session || !conversationHistory.length) return;
+      const turns = [];
+      for (const row of conversationHistory) {
+        const t = String(row.text || '').trim();
+        if (!t) continue;
+        const role = row.role === 'assistant' ? 'model' : 'user';
+        turns.push({ role, parts: [{ text: t }] });
+      }
+      if (!turns.length) return;
+      try {
+        session.sendClientContent({ turns, turnComplete: true });
+      } catch (err) {
+        console.error('[Live] Gemini history replay error:', err.message);
+      }
+    }
+
     async function openGeminiSession() {
       const instructions = buildInstructions(tripContext);
 
       geminiSession = await ai.live.connect({
         model: LIVE_MODEL,
         callbacks: {
-          onopen() {
+          async onopen() {
             console.log('[Live] Gemini session opened');
+            try {
+              await replayGeminiHistory(geminiSession);
+            } catch (err) {
+              console.error('[Live] Gemini history:', err.message);
+            }
             clientWs.send(JSON.stringify({ type: 'session_ready' }));
           },
 
           onmessage(msg) {
             if (!msg.serverContent) return;
 
+            const inTx = msg.serverContent.inputTranscription;
+            if (inTx?.text) {
+              clientWs.send(
+                JSON.stringify({
+                  type: 'text',
+                  speaker: 'user',
+                  text: inTx.text,
+                  partial: inTx.finished === false,
+                })
+              );
+            }
+
+            const outTx = msg.serverContent.outputTranscription;
+            if (outTx?.text) {
+              clientWs.send(
+                JSON.stringify({
+                  type: 'text',
+                  speaker: 'assistant',
+                  text: outTx.text,
+                  partial: outTx.finished === false,
+                })
+              );
+            }
+
             const parts = msg.serverContent?.modelTurn?.parts || [];
+            let modelText = '';
             for (const part of parts) {
               if (part.inlineData?.data) {
                 clientWs.send(
@@ -82,9 +168,17 @@ function setupLiveProxy(server) {
                   })
                 );
               }
-              if (part.text) {
-                clientWs.send(JSON.stringify({ type: 'text', text: part.text }));
-              }
+              if (part.text && !outTx?.text) modelText += part.text;
+            }
+            if (modelText) {
+              clientWs.send(
+                JSON.stringify({
+                  type: 'text',
+                  speaker: 'assistant',
+                  text: modelText,
+                  partial: false,
+                })
+              );
             }
 
             if (msg.serverContent?.turnComplete) {
@@ -104,6 +198,8 @@ function setupLiveProxy(server) {
         },
         config: {
           responseModalities: ['AUDIO'],
+          inputAudioTranscription: {},
+          outputAudioTranscription: {},
           systemInstruction: { parts: [{ text: instructions }] },
           speechConfig: {
             voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } },
@@ -148,6 +244,7 @@ function setupLiveProxy(server) {
                 input: {
                   format: { type: 'audio/pcm', rate: 24000 },
                   turn_detection: { type: 'semantic_vad' },
+                  transcription: { model: 'whisper-1' },
                 },
                 output: {
                   format: { type: 'audio/pcm', rate: 24000 },
@@ -158,6 +255,7 @@ function setupLiveProxy(server) {
           })
         );
 
+        replayOpenAiHistory(openAiWs);
         clientWs.send(JSON.stringify({ type: 'session_ready' }));
       });
 
@@ -191,7 +289,38 @@ function setupLiveProxy(server) {
         }
 
         if (t === 'response.output_audio_transcript.delta' && evt.delta) {
-          clientWs.send(JSON.stringify({ type: 'text', text: evt.delta }));
+          clientWs.send(
+            JSON.stringify({
+              type: 'text',
+              speaker: 'assistant',
+              text: evt.delta,
+              partial: true,
+            })
+          );
+          return;
+        }
+
+        if (t === 'response.output_text.delta' && evt.delta) {
+          clientWs.send(
+            JSON.stringify({
+              type: 'text',
+              speaker: 'assistant',
+              text: evt.delta,
+              partial: true,
+            })
+          );
+          return;
+        }
+
+        if (t === 'conversation.item.input_audio_transcription.completed' && evt.transcript) {
+          clientWs.send(
+            JSON.stringify({
+              type: 'text',
+              speaker: 'user',
+              text: evt.transcript,
+              partial: false,
+            })
+          );
           return;
         }
 
@@ -224,6 +353,7 @@ function setupLiveProxy(server) {
         case 'start': {
           closeUpstream();
           tripContext = msg.context || null;
+          conversationHistory = sanitizeHistory(msg.history);
           const provider = normalizeProvider(msg.provider || 'gemini');
 
           try {
@@ -279,14 +409,31 @@ function setupLiveProxy(server) {
 
         case 'text': {
           if (!geminiSession && !openAiWs) return;
+          const userText = String(msg.text || '').trim();
+          if (!userText) return;
+
           if (geminiSession) {
             try {
-              geminiSession.sendClientContent({
-                turns: [{ role: 'user', parts: [{ text: msg.text }] }],
-                turnComplete: true,
-              });
+              const instructions = buildInstructions(tripContext);
+              const prior =
+                Array.isArray(msg.thread) && msg.thread.length > 0
+                  ? sanitizeHistory(msg.thread)
+                  : conversationHistory.map((r) => ({ ...r }));
+              const fullTurns = [...prior, { role: 'user', text: userText }];
+              const reply = await atlasCompanionTextChat(fullTurns, instructions);
+              conversationHistory = [...prior, { role: 'user', text: userText }, { role: 'assistant', text: reply }];
+              clientWs.send(
+                JSON.stringify({
+                  type: 'text',
+                  speaker: 'assistant',
+                  text: reply,
+                  partial: false,
+                })
+              );
+              clientWs.send(JSON.stringify({ type: 'turn_complete' }));
             } catch (err) {
-              console.error('[Live] Gemini send text error:', err.message);
+              console.error('[Live] Gemini text chat error:', err.message);
+              clientWs.send(JSON.stringify({ type: 'error', message: String(err.message || err) }));
             }
             return;
           }
@@ -298,11 +445,19 @@ function setupLiveProxy(server) {
                   item: {
                     type: 'message',
                     role: 'user',
-                    content: [{ type: 'input_text', text: msg.text }],
+                    content: [{ type: 'input_text', text: userText }],
                   },
                 })
               );
-              openAiWs.send(JSON.stringify({ type: 'response.create' }));
+              openAiWs.send(
+                JSON.stringify({
+                  type: 'response.create',
+                  response: {
+                    conversation: 'auto',
+                    output_modalities: ['text'],
+                  },
+                })
+              );
             }
           } catch (err) {
             console.error('[Live] OpenAI send text error:', err.message);

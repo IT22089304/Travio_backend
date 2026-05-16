@@ -1,5 +1,14 @@
 const { GoogleGenAI } = require('@google/genai');
 const { itineraryPrompt, itinerarySchema } = require('../prompts/itinerary');
+const {
+  dualRoutePlannerRules,
+  dualRouteResponseSchema,
+  buildDualRouteUserMessage,
+} = require('../prompts/dualRoute');
+const {
+  enrichSchedulePlannerRules,
+  buildEnrichScheduleUserMessage,
+} = require('../prompts/enrichSchedule');
 const { adaptPrompt, adaptSchema } = require('../prompts/adapt');
 const { visionPrompts, visionSchemas, visionSmartPrompt, visionSmartSchema } = require('../prompts/vision');
 const { summaryPrompt } = require('../prompts/summary');
@@ -48,6 +57,52 @@ Generate a complete day-by-day itinerary as structured JSON.
   });
 
   return JSON.parse(response.text);
+}
+
+/**
+ * Given a curated stop list + starting anchor + preferences, return two itinerary variants.
+ * @param {{ preferences?: Record<string, any>, startingPlace?: string, places?: any[], itineraryShell?: Record<string, any> }} payload
+ */
+async function generateDualRouteOptions(payload = {}) {
+  const userMessage = buildDualRouteUserMessage(payload)
+
+  const response = await ai.models.generateContent({
+    model: FLASH,
+    contents: [{ role: 'user', parts: [{ text: userMessage }] }],
+    config: {
+      systemInstruction: dualRoutePlannerRules,
+      tools: [{ googleSearch: {} }],
+      responseMimeType: 'application/json',
+      responseSchema: dualRouteResponseSchema,
+    },
+  })
+
+  return JSON.parse(response.text)
+}
+
+/**
+ * Meals @ restaurants/tea cafes + nightly lodging as real stops — same itinerary schema out.
+ */
+async function generateEnrichedSchedule(payload = {}) {
+  const { preferences = {}, itinerary = {}, startingPlace } = payload
+  const userMessage = buildEnrichScheduleUserMessage({
+    preferences,
+    itinerary,
+    startingHint: startingPlace ? String(startingPlace).trim() : '',
+  })
+
+  const response = await ai.models.generateContent({
+    model: FLASH,
+    contents: [{ role: 'user', parts: [{ text: userMessage }] }],
+    config: {
+      systemInstruction: enrichSchedulePlannerRules,
+      tools: [{ googleSearch: {} }],
+      responseMimeType: 'application/json',
+      responseSchema: itinerarySchema,
+    },
+  })
+
+  return JSON.parse(response.text)
 }
 
 async function adaptPlan(context) {
@@ -210,12 +265,32 @@ Generate a compelling post-trip summary narrative and analysis.
   return response.text;
 }
 
+/** Plain-text companion replies (not Live) — used when the user types instead of speaking. */
+async function atlasCompanionTextChat(history, systemInstructionText) {
+  const contents = [];
+  for (const row of history) {
+    const role = row.role === 'assistant' ? 'model' : 'user';
+    contents.push({ role, parts: [{ text: row.text }] });
+  }
+  const response = await ai.models.generateContent({
+    model: FLASH,
+    contents,
+    config: {
+      systemInstruction: { parts: [{ text: systemInstructionText }] },
+    },
+  });
+  return (response.text || '').trim();
+}
+
 module.exports = {
   generateItinerary,
+  generateDualRouteOptions,
+  generateEnrichedSchedule,
   adaptPlan,
   analyzeImage,
   analyzeImageSmart,
   rankGapActivities,
   generateSummary,
+  atlasCompanionTextChat,
   ai,
 };

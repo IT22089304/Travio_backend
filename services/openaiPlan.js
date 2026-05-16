@@ -1,6 +1,11 @@
 const OpenAI = require('openai');
 const { itineraryPrompt } = require('../prompts/itinerary');
 const { adaptPrompt } = require('../prompts/adapt');
+const { dualRoutePlannerRules, buildDualRouteUserMessage } = require('../prompts/dualRoute');
+const {
+  enrichSchedulePlannerRules,
+  buildEnrichScheduleUserMessage,
+} = require('../prompts/enrichSchedule');
 const { formatTripVibesForPrompt } = require('../utils/tripVibes');
 
 const MODEL = process.env.OPENAI_MODEL || 'gpt-4o-mini';
@@ -97,7 +102,77 @@ async function adaptPlan(context) {
   return JSON.parse(text);
 }
 
+/**
+ * Same shape as Gemini dual-route: { routing_summary, option_a_title?, option_b_title?, option_a, option_b }
+ * @param {{ preferences?: Record<string, any>, startingPlace?: string, places?: any[], itineraryShell?: Record<string, any> }} payload
+ */
+async function generateDualRouteOptions(payload = {}) {
+  const openai = client();
+  const inner = buildDualRouteUserMessage(payload);
+  const userMessage =
+    `${inner}
+
+Return ONE JSON object (no prose, no markdown) with keys:
+routing_summary (string),
+option_a_title (string),
+option_b_title (string),
+option_a (complete itinerary: destination, duration_days, estimated_total_cost_usd, budget_breakdown object, days[] with stops + travel_segments, optional packing_tips array, optional best_time_notes string, optional warnings array),
+option_b (same full itinerary shape).
+
+Each day's stops must include: id, name, type, lat, lng, arrival_time, departure_time, duration_minutes, estimated_cost_usd, description, tips, category, must_visit.
+Each day's travel_segments: from_stop_id, to_stop_id, mode, duration_minutes, estimated_cost_usd.`.trim();
+
+  const completion = await openai.chat.completions.create({
+    model: MODEL,
+    messages: [
+      {
+        role: 'system',
+        content: `${dualRoutePlannerRules}\nRespond with JSON only — no markdown fences.`,
+      },
+      { role: 'user', content: userMessage },
+    ],
+    response_format: { type: 'json_object' },
+  });
+  const text = completion.choices[0]?.message?.content;
+  if (!text) throw new Error('Empty OpenAI response');
+  return JSON.parse(text);
+}
+
+/**
+ * @param {{ preferences?: Record<string, any>, itinerary?: Record<string, any>, startingPlace?: string }} payload
+ */
+async function generateEnrichedSchedule(payload = {}) {
+  const openai = client();
+  const inner = buildEnrichScheduleUserMessage({
+    preferences: payload.preferences || {},
+    itinerary: payload.itinerary || {},
+    startingHint: payload.startingPlace ? String(payload.startingPlace).trim() : '',
+  });
+  const userMessage =
+    `${inner}
+
+Return ONE itinerary JSON object (no markdown) with the SAME top-level shape as Atlas outputs: destination, duration_days, estimated_total_cost_usd, budget_breakdown, days[]{ day, date, theme, estimated_cost_usd, stops[], travel_segments[] }, plus optional packing_tips, best_time_notes, warnings.
+Each stop: id day{N}_stop{M}, name, type, address, lat, lng, arrival_time, departure_time, duration_minutes, estimated_cost_usd, description, tips, category, must_visit`.trim();
+
+  const completion = await openai.chat.completions.create({
+    model: MODEL,
+    messages: [
+      {
+        role: 'system',
+        content: `${enrichSchedulePlannerRules}\nRespond with JSON only — no markdown fences.`,
+      },
+      { role: 'user', content: userMessage },
+    ],
+    response_format: { type: 'json_object' },
+  });
+  const text = completion.choices[0]?.message?.content;
+  if (!text) throw new Error('Empty OpenAI response');
+  return JSON.parse(text);
+}
+
 module.exports = {
   generateItinerary,
   adaptPlan,
+  generateDualRouteOptions,
+  generateEnrichedSchedule,
 };
