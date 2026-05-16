@@ -1,0 +1,189 @@
+const { GoogleGenAI } = require('@google/genai');
+const { itineraryPrompt, itinerarySchema } = require('../prompts/itinerary');
+const { adaptPrompt, adaptSchema } = require('../prompts/adapt');
+const { visionPrompts, visionSchemas } = require('../prompts/vision');
+const { summaryPrompt } = require('../prompts/summary');
+
+const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+const FLASH = 'gemini-2.0-flash';
+
+async function generateItinerary(preferences) {
+  const userMessage = `
+Destination: ${preferences.destination}
+Start Date: ${preferences.startDate}
+End Date: ${preferences.endDate}
+Duration: ${preferences.durationDays} days
+Total Budget: $${preferences.budget} USD
+Group Size: ${preferences.groupSize || 1} (${preferences.groupType || 'solo'})
+Travel Style: ${preferences.travelStyle || 'balanced'}
+Interests: ${(preferences.interests || []).join(', ') || 'general sightseeing'}
+Dietary Restrictions: ${preferences.dietary || 'none'}
+Accessibility Needs: ${preferences.accessibility || 'none'}
+Transport Preference: ${preferences.transport || 'mixed'}
+Additional Notes: ${preferences.notes || 'none'}
+
+Generate a complete day-by-day itinerary as structured JSON.
+`.trim();
+
+  const response = await ai.models.generateContent({
+    model: FLASH,
+    contents: [{ role: 'user', parts: [{ text: userMessage }] }],
+    config: {
+      systemInstruction: itineraryPrompt,
+      tools: [{ googleSearch: {} }],
+      responseMimeType: 'application/json',
+      responseSchema: itinerarySchema,
+    },
+  });
+
+  return JSON.parse(response.text);
+}
+
+async function adaptPlan(context) {
+  const userMessage = `
+Current Location: ${context.lat}, ${context.lng}
+Current Time: ${context.currentTime}
+Day: ${context.dayNumber} of ${context.totalDays}
+Weather: ${context.weatherSummary}
+Trigger: ${context.trigger}
+
+Today's remaining schedule:
+${JSON.stringify(context.remainingStops, null, 2)}
+
+Full current itinerary:
+${JSON.stringify(context.itinerary, null, 2)}
+
+Adapt the plan based on the current situation and return the structured response.
+`.trim();
+
+  const response = await ai.models.generateContent({
+    model: FLASH,
+    contents: [{ role: 'user', parts: [{ text: userMessage }] }],
+    config: {
+      systemInstruction: adaptPrompt,
+      responseMimeType: 'application/json',
+      responseSchema: adaptSchema,
+    },
+  });
+
+  return JSON.parse(response.text);
+}
+
+async function analyzeImage(imageBase64, mimeType, analysisType) {
+  const prompt = visionPrompts[analysisType];
+  const schema = visionSchemas[analysisType];
+
+  const response = await ai.models.generateContent({
+    model: FLASH,
+    contents: [
+      {
+        role: 'user',
+        parts: [
+          { text: prompt },
+          { inlineData: { mimeType, data: imageBase64 } },
+        ],
+      },
+    ],
+    config: {
+      responseMimeType: 'application/json',
+      responseSchema: schema,
+    },
+  });
+
+  return JSON.parse(response.text);
+}
+
+async function rankGapActivities(places, userProfile, gapMinutes) {
+  const userMessage = `
+The traveler has ${gapMinutes} minutes of free time. 
+User preferences: ${JSON.stringify(userProfile)}
+
+Nearby places (from Google Places API):
+${JSON.stringify(places, null, 2)}
+
+Rank these places by suitability for the available gap time. 
+Consider: fit within gap duration, match preferences, currently open, walkability.
+Return the top 3 suggestions with a brief recommendation for each.
+`.trim();
+
+  const rankSchema = {
+    type: 'object',
+    properties: {
+      gap_duration_minutes: { type: 'number' },
+      suggestions: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            place_id: { type: 'string' },
+            name: { type: 'string' },
+            type: { type: 'string' },
+            distance_meters: { type: 'number' },
+            walk_time_minutes: { type: 'number' },
+            rating: { type: 'number' },
+            price_level: { type: 'number' },
+            description: { type: 'string' },
+            why_recommended: { type: 'string' },
+            address: { type: 'string' },
+          },
+          required: ['name', 'type', 'walk_time_minutes', 'description', 'why_recommended'],
+        },
+      },
+    },
+    required: ['gap_duration_minutes', 'suggestions'],
+  };
+
+  const response = await ai.models.generateContent({
+    model: FLASH,
+    contents: [{ role: 'user', parts: [{ text: userMessage }] }],
+    config: {
+      responseMimeType: 'application/json',
+      responseSchema: rankSchema,
+    },
+  });
+
+  return JSON.parse(response.text);
+}
+
+async function generateSummary(eventLog, itinerary, photos) {
+  const userMessage = `
+Trip Details:
+Destination: ${itinerary?.destination || 'Unknown'}
+Duration: ${itinerary?.duration_days || 0} days
+
+Full Event Log:
+${JSON.stringify(eventLog, null, 2)}
+
+${photos && photos.length > 0 ? `Number of photos to caption: ${photos.length}` : ''}
+
+Generate a compelling post-trip summary narrative and analysis.
+`.trim();
+
+  const parts = [{ text: userMessage }];
+
+  if (photos && photos.length > 0) {
+    photos.forEach((photo, i) => {
+      parts.push({ text: `Photo ${i}:` });
+      parts.push({ inlineData: { mimeType: photo.mimeType, data: photo.data } });
+    });
+  }
+
+  const response = await ai.models.generateContent({
+    model: FLASH,
+    contents: [{ role: 'user', parts }],
+    config: {
+      systemInstruction: summaryPrompt,
+    },
+  });
+
+  return response.text;
+}
+
+module.exports = {
+  generateItinerary,
+  adaptPlan,
+  analyzeImage,
+  rankGapActivities,
+  generateSummary,
+  ai,
+};
