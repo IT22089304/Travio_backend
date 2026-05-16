@@ -6,6 +6,7 @@ const http = require('http');
 
 const { initFirebase } = require('./services/firebase');
 const { setupLiveProxy } = require('./live/liveProxy');
+const { startLoop: startTripMonitor } = require('./services/tripMonitor');
 
 const planRoute = require('./routes/plan');
 const adaptRoute = require('./routes/adapt');
@@ -14,8 +15,10 @@ const placePhotoRoute = require('./routes/placePhoto');
 const visionRoute = require('./routes/vision');
 const summaryRoute = require('./routes/summary');
 const tripCoverRoute = require('./routes/tripCover');
+const liveRoute = require('./routes/live');
 
 initFirebase();
+startTripMonitor();
 
 const app = express();
 const server = http.createServer(app);
@@ -39,6 +42,7 @@ app.get('/health', (req, res) => {
   });
 });
 
+app.use('/live', liveRoute);
 app.use('/plan', planRoute);
 app.use('/adapt', adaptRoute);
 app.use('/gap-activities', gapActivitiesRoute);
@@ -68,5 +72,7 @@ server.listen(PORT, () => {
   console.log(`            POST http://localhost:${PORT}/vision/environment`);
   console.log(`   Summary: POST http://localhost:${PORT}/summary`);
   console.log(`   Cover:   POST http://localhost:${PORT}/trip-cover`);
-  console.log(`   Voice:   WS   ws://localhost:${PORT}/ws/live\n`);
+  console.log(`   Voice:   WS   ws://localhost:${PORT}/ws/live`);
+  console.log(`   Live:    POST http://localhost:${PORT}/live/ping`);
+  console.log(`            GET  http://localhost:${PORT}/live/stream/:uid\n`);
 });
