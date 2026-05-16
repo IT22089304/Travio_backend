@@ -16,6 +16,7 @@ const visionRoute = require('./routes/vision');
 const summaryRoute = require('./routes/summary');
 const tripCoverRoute = require('./routes/tripCover');
 const liveRoute = require('./routes/live');
+const weatherRoute = require('./routes/weather');
 
 initFirebase();
 startTripMonitor();
@@ -23,7 +24,18 @@ startTripMonitor();
 const app = express();
 const server = http.createServer(app);
 
-app.use(cors({ origin: process.env.FRONTEND_URL || '*' }));
+// CORS: never use Allow-Origin: * with credentialed requests (cookies / fetch credentials).
+// Unset FRONTEND_URL → reflect the request Origin (handy for Vite on :5173, :4173, etc.).
+// Set FRONTEND_URL to one origin or comma-separated list in production.
+const _fe = String(process.env.FRONTEND_URL || '').trim();
+const corsOptions = {
+  credentials: true,
+  origin:
+    _fe && _fe !== '*'
+      ? _fe.split(',').map((s) => s.trim()).filter(Boolean)
+      : true,
+};
+app.use(cors(corsOptions));
 app.use(morgan('dev'));
 app.use(express.json({ limit: '25mb' }));
 app.use(express.urlencoded({ extended: true, limit: '25mb' }));
@@ -43,6 +55,7 @@ app.get('/health', (req, res) => {
 });
 
 app.use('/live', liveRoute);
+app.use('/weather', weatherRoute);
 app.use('/plan', planRoute);
 app.use('/adapt', adaptRoute);
 app.use('/gap-activities', gapActivitiesRoute);
@@ -74,5 +87,6 @@ server.listen(PORT, () => {
   console.log(`   Cover:   POST http://localhost:${PORT}/trip-cover`);
   console.log(`   Voice:   WS   ws://localhost:${PORT}/ws/live`);
   console.log(`   Live:    POST http://localhost:${PORT}/live/ping`);
-  console.log(`            GET  http://localhost:${PORT}/live/stream/:uid\n`);
+  console.log(`            GET  http://localhost:${PORT}/live/stream/:uid`);
+  console.log(`   Weather: GET  http://localhost:${PORT}/weather/current?lat=&lon=\n`);
 });
