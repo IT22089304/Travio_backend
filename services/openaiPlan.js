@@ -1,6 +1,7 @@
 const OpenAI = require('openai');
 const { itineraryPrompt } = require('../prompts/itinerary');
 const { adaptPrompt } = require('../prompts/adapt');
+const { formatTripVibesForPrompt } = require('../utils/tripVibes');
 
 const MODEL = process.env.OPENAI_MODEL || 'gpt-4o-mini';
 
@@ -12,18 +13,28 @@ function client() {
 }
 
 function buildItineraryUserMessage(preferences) {
+  const ptLabel =
+    { public: 'Public transit', bike: 'Bicycle', car: 'Car', van: 'Van', bus: 'Bus' }[preferences.primaryTransport] ||
+    'Public transit'
+
+  const budgetEnteredNote =
+    preferences.budgetCurrency === 'LKR' && preferences.budgetEntered != null && preferences.budgetEntered !== ''
+      ? ` — entered as Rs. ${preferences.budgetEntered} LKR`
+      : ''
+
   return `
 Destination: ${preferences.destination}
 Start Date: ${preferences.startDate}
 End Date: ${preferences.endDate}
 Duration: ${preferences.durationDays} days
-Total Budget: $${preferences.budget} USD
+Total Budget: $${preferences.budget} USD${budgetEnteredNote}
 Group Size: ${preferences.groupSize || 1} (${preferences.groupType || 'solo'})
-Travel Style: ${preferences.travelStyle || 'balanced'}
+Trip vibes: ${formatTripVibesForPrompt(preferences)}
 Interests: ${(preferences.interests || []).join(', ') || 'general sightseeing'}
 Dietary Restrictions: ${preferences.dietary || 'none'}
 Accessibility Needs: ${preferences.accessibility || 'none'}
 Transport Preference: ${preferences.transport || 'mixed'}
+Primary transport mode: ${ptLabel}
 Additional Notes: ${preferences.notes || 'none'}
 
 Generate a complete day-by-day itinerary as structured JSON matching this shape:

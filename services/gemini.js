@@ -3,23 +3,34 @@ const { itineraryPrompt, itinerarySchema } = require('../prompts/itinerary');
 const { adaptPrompt, adaptSchema } = require('../prompts/adapt');
 const { visionPrompts, visionSchemas } = require('../prompts/vision');
 const { summaryPrompt } = require('../prompts/summary');
+const { formatTripVibesForPrompt } = require('../utils/tripVibes');
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 const FLASH = 'gemini-2.0-flash';
 
 async function generateItinerary(preferences) {
+  const ptLabel =
+    { public: 'Public transit', bike: 'Bicycle', car: 'Car', van: 'Van', bus: 'Bus' }[preferences.primaryTransport] ||
+    'Public transit'
+
+  const budgetEnteredNote =
+    preferences.budgetCurrency === 'LKR' && preferences.budgetEntered != null && preferences.budgetEntered !== ''
+      ? ` — entered as Rs. ${preferences.budgetEntered} LKR`
+      : ''
+
   const userMessage = `
 Destination: ${preferences.destination}
 Start Date: ${preferences.startDate}
 End Date: ${preferences.endDate}
 Duration: ${preferences.durationDays} days
-Total Budget: $${preferences.budget} USD
+Total Budget: $${preferences.budget} USD${budgetEnteredNote}
 Group Size: ${preferences.groupSize || 1} (${preferences.groupType || 'solo'})
-Travel Style: ${preferences.travelStyle || 'balanced'}
+Trip vibes: ${formatTripVibesForPrompt(preferences)}
 Interests: ${(preferences.interests || []).join(', ') || 'general sightseeing'}
 Dietary Restrictions: ${preferences.dietary || 'none'}
 Accessibility Needs: ${preferences.accessibility || 'none'}
 Transport Preference: ${preferences.transport || 'mixed'}
+Primary transport mode: ${ptLabel}
 Additional Notes: ${preferences.notes || 'none'}
 
 Generate a complete day-by-day itinerary as structured JSON.

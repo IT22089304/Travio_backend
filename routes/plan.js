@@ -12,7 +12,8 @@ function resolvePlanProvider(body) {
 /**
  * POST /plan
  * Body: { destination, startDate, endDate, durationDays, budget, groupSize, groupType,
- *         travelStyle, interests[], dietary, accessibility, transport, notes }
+ *         travelStyles[], travelStyle (legacy string), interests[], dietary,
+ *         accessibility, transport, notes }
  * Returns: { tripId, itinerary }
  */
 router.post('/', async (req, res) => {
