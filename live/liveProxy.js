@@ -6,6 +6,12 @@ const LIVE_MODEL = process.env.GEMINI_LIVE_MODEL || 'gemini-2.0-flash-live-001';
 const OPENAI_REALTIME_MODEL =
   process.env.OPENAI_REALTIME_MODEL || 'gpt-4o-realtime-preview';
 
+const rawOpenAiSpeechSpeed = Number.parseFloat(process.env.OPENAI_REALTIME_SPEECH_SPEED ?? '', 10);
+/** 1.0 = default; lower = slower speech (min 0.25, max 1.5 per OpenAI Realtime). */
+const OPENAI_REALTIME_SPEECH_SPEED = Number.isFinite(rawOpenAiSpeechSpeed)
+  ? Math.min(1.5, Math.max(0.25, rawOpenAiSpeechSpeed))
+  : 0.58;
+
 const SYSTEM_PROMPT = `
 You are Atlas, an AI travel companion speaking directly to a traveler who is currently on a trip.
 You can help with:
@@ -15,8 +21,18 @@ You can help with:
 - Local tips and recommendations
 - Translation help
 
-Keep responses short and conversational — 1–3 sentences max unless asked for detail.
-The traveler is on the move so be quick and direct.
+Language (required):
+- Always respond in clear, natural English — both for voice and any text. This is the default even if the user briefly uses another language.
+- Only use a non-English language if the user explicitly asks you to reply in that language for that turn (e.g. "answer in Spanish"). Otherwise stay in English.
+- For translation help: give the English meaning or the requested phrase, with brief notes in English.
+
+Pacing (required for speech):
+- Speak noticeably slowly and clearly — like a careful tour guide, not a rushed radio ad. Aim well below conversational “normal” speed.
+- Use short phrases with clear pauses between clauses. Finish one thought before starting the next.
+- Never pack many ideas into one breath; prioritize being understood over being brief.
+
+Keep replies brief and conversational — about 1–3 sentences unless the traveler asks for more detail.
+Prefer fewer words over sounding rushed; stay easy to understand.
 If given trip context, reference their specific itinerary.
 `.trim();
 
@@ -249,6 +265,7 @@ function setupLiveProxy(server) {
                 output: {
                   format: { type: 'audio/pcm', rate: 24000 },
                   voice: 'marin',
+                  speed: OPENAI_REALTIME_SPEECH_SPEED,
                 },
               },
             },
