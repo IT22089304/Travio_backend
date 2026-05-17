@@ -1,0 +1,45 @@
+# Cloud Build → Artifact Registry → Cloud Run
+#
+# One-time (replace REGION): create docker repo for Cloud Run deploys
+#   gcloud artifacts repositories create cloud-run-source-deploy \
+#     --repository-format=docker --location=REGION --description="Cloud Run images"
+#
+# Manual build from repo root:
+#   gcloud builds submit --config=cloudbuild.yaml --substitutions=_TAG=$(git rev-parse --short HEAD)
+#
+# GitHub trigger: set substitution _TAG=${SHORT_SHA} or use default latest.
+substitutions:
+  _REGION: us-central1
+  _SERVICE: travio-backend
+  _TAG: latest
+
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - '-t'
+      - '$_REGION-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/$_SERVICE:$_TAG'
+      - .
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - push
+      - '$_REGION-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/$_SERVICE:$_TAG'
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - $_SERVICE
+      - '--image'
+      - '$_REGION-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/$_SERVICE:$_TAG'
+      - '--region'
+      - $_REGION
+      - '--platform'
+      - managed
+      - '--allow-unauthenticated'
+
+images:
+  - '$_REGION-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/$_SERVICE:$_TAG'
+
+options:
+  logging: CLOUD_LOGGING_ONLY
